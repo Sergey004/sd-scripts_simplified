@@ -3,6 +3,7 @@ import os
 import argparse
 import time
 import sys
+import shutil
 # Импорт общих утилит
 try:
     import common_utils
@@ -18,6 +19,80 @@ except ImportError:
     print("[!] Error: fiftyone or numpy or scikit-learn not found.", file=sys.stderr)
     print("[-] Please ensure the venv is active and dependencies installed.", file=sys.stderr)
     fo = None
+
+def get_deletion_list(dataset, samples_to_tag_delete):
+    """Возвращает список файлов (путей) для удаления."""
+    files_to_delete = []
+    for sample in dataset:
+        if sample.id in samples_to_tag_delete:
+            files_to_delete.append(sample.filepath)
+    return files_to_delete
+
+
+def confirm_and_delete(files_to_delete, delete_mode="safe", dry_run=False):
+    """Запрашивает подтверждение и удаляет/переименовывает файлы.
+
+    delete_mode:
+        - "safe"   = переименовать в _delete (можно восстановить)
+        - "hard"   = полное удаление os.remove()
+        - "trash"  = переместить в папку trash/
+
+    dry_run=True = только показать список без удаления
+    """
+    if not files_to_delete:
+        print("[*] No files to delete.")
+        return 0
+
+    print(f"\n{'[DRY RUN] ' if dry_run else ''}Found {len(files_to_delete)} files to delete:")
+    for i, filepath in enumerate(files_to_delete[:15]):
+        print(f"  {i+1}. {os.path.basename(filepath)}")
+    if len(files_to_delete) > 15:
+        print(f"  ... and {len(files_to_delete) - 15} more")
+
+    if dry_run:
+        print(f"\n[*] DRY RUN: {len(files_to_delete)} files would be affected.")
+        return 0
+
+    print("\n[!] WARNING: This action cannot be undone (except safe mode)!")
+    print(f"[?] Delete mode: {delete_mode}")
+    confirm = input("[?] Type 'DELETE' to confirm: ")
+
+    if confirm != "DELETE":
+        print("[*] Deletion cancelled.")
+        return 0
+
+    deleted_count = 0
+    trash_folder = None
+
+    if delete_mode == "trash":
+        base_dir = os.path.dirname(files_to_delete[0]) if files_to_delete else "."
+        trash_folder = os.path.join(base_dir, "trash")
+        os.makedirs(trash_folder, exist_ok=True)
+        print(f"[*] Using trash folder: {trash_folder}")
+
+    for filepath in files_to_delete:
+        if not os.path.exists(filepath):
+            continue
+        try:
+            if delete_mode == "safe":
+                new_path = filepath + "_delete"
+                os.rename(filepath, new_path)
+                print(f" [*] Renamed: {os.path.basename(filepath)} -> {os.path.basename(new_path)}")
+            elif delete_mode == "trash":
+                filename = os.path.basename(filepath)
+                new_path = os.path.join(trash_folder, filename)
+                shutil.move(filepath, new_path)
+                print(f" [*] Moved to trash: {filename}")
+            else:
+                os.remove(filepath)
+                print(f" [*] Deleted: {os.path.basename(filepath)}")
+            deleted_count += 1
+        except Exception as e:
+            print(f" [!] Error processing {os.path.basename(filepath)}: {e}")
+
+    print(f"\n[+] Processed {deleted_count}/{len(files_to_delete)} files.")
+    return deleted_count
+
 
 # --- Функция дедупликации ---
 def detect_duplicates(images_folder, threshold=0.985):
@@ -59,9 +134,9 @@ def detect_duplicates(images_folder, threshold=0.985):
 
         delete_count = 0; duplicate_count = 0
         if samples_to_tag_delete or samples_to_tag_duplicate:
-            print("[*] Applying tags...");
+            print("[*] Applying tags..."); 
             with fo.ProgressBar() as pb:
-                 for sample in pb(dataset):
+                for sample in pb(dataset):
                     tagged = False
                     if sample.id in samples_to_tag_delete: sample.tags.append("delete"); delete_count += 1; tagged = True
                     elif sample.id in samples_to_tag_duplicate: sample.tags.append("has_duplicates"); duplicate_count += 1; tagged = True
@@ -69,14 +144,16 @@ def detect_duplicates(images_folder, threshold=0.985):
         else: print("[*] No duplicates found above threshold.")
 
         if delete_count > 0 or duplicate_count > 0:
-            print(f"[+] Marked {delete_count} images with 'delete' tag."); print(f"[+] Marked {duplicate_count} images (kept) with 'has_duplicates' tag."); print("[!] IMPORTANT: Manually delete files for images tagged 'delete'.")
+            print(f"[+] Found {delete_count} duplicates to remove, {duplicate_count} images with duplicates.")
+            files_to_delete = get_deletion_list(dataset, samples_to_tag_delete)
+            confirm_and_delete(files_to_delete, delete_mode="safe")
 
     except ImportError: print("[!] FiftyOne/sklearn import failed again. Skipping.", file=sys.stderr)
     except Exception as e: print(f"[!] Error during duplicate detection: {e}", file=sys.stderr); import traceback; traceback.print_exc()
     finally:
-         if dataset and fo.dataset_exists(dataset.name):
-             try: fo.delete_dataset(dataset.name); print(f"[*] Deleted temp dataset '{dataset.name}'.")
-             except Exception as e_del: print(f"[!] Error deleting temp dataset '{dataset.name}': {e_del}", file=sys.stderr)
+        if dataset and fo.dataset_exists(dataset.name):
+            try: fo.delete_dataset(dataset.name); print(f"[*] Deleted temp dataset '{dataset.name}'.")
+            except Exception as e_del: print(f"[!] Error deleting temp dataset '{dataset.name}': {e_del}", file=sys.stderr)
 
 # --- Парсер аргументов ---
 def parse_arguments():
