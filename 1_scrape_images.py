@@ -31,13 +31,15 @@ def scrape_images_gallery_dl(url, images_folder, limit=1000, extractor_opts=None
     import shlex
     # Build gallery-dl command
     cmd = [
-        "gallery-dl",
-        url,
+        "gallery-dl",        
         "-d", images_folder,
         "-v",              # Enable verbose logging
         "-r", "",      # No delay between requests
         "-o", "proxy-env=false", # Disable proxy from env
-        "-c", "gallery-dl.conf"
+        "-c", "gallery-dl.conf",
+        "-a",  "browser",
+        "--cookies-from-browser", "firefox",
+        url
     ]
     # gallery-dl does not support a universal --limit argument for all sites.
     # Try to use --range 1-N for all sites if limit is set and > 0
