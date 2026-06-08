@@ -137,8 +137,8 @@ def parse_master_arguments():
     g_config.add_argument("--multinoise", action='store_true', help="Enable multiresolution noise.")
     g_config.add_argument("--zero_terminal_snr", action='store_true', help="Enable zero terminal SNR.")
     g_config.add_argument("--lora_type", type=str, choices=["LoRA", "LoCon"], default="LoRA", help="Type of LoRA network.")
-    g_config.add_argument("--network_dim", type=int, default=32, help="Network dimension (rank).")
-    g_config.add_argument("--network_alpha", type=int, default=16, help="Network alpha.")
+    g_config.add_argument("--network_dim", type=int, default=8, help="Network dimension (rank).")
+    g_config.add_argument("--network_alpha", type=int, default=4, help="Network alpha.")
     g_config.add_argument("--conv_dim", type=int, default=16, help="Conv dimension for LoCon.")
     g_config.add_argument("--conv_alpha", type=int, default=8, help="Conv alpha for LoCon.")
     g_config.add_argument("--continue_from_lora", type=str, default=None, metavar='PATH', help="Path to existing LoRA to continue.")
@@ -150,10 +150,11 @@ def parse_master_arguments():
     g_config.add_argument("--cache_latents_to_disk", action=argparse.BooleanOptionalAction, default=True, help="Cache latents to disk.")
     g_config.add_argument("--cache_text_encoder_outputs", action='store_true', help="Cache text encoder outputs.")
     g_config.add_argument("--gradient_checkpointing", action=argparse.BooleanOptionalAction, default=True, help="Enable gradient checkpointing.")
+    g_config.add_argument("--no_half_vae", action='store_true', help="Disable half precision for VAE (prevents artifacts).")
     g_config.add_argument("--optimizer", type=str, default=None, choices=["AdamW8bit", "Prodigy", "DAdaptation", "DadaptAdam", "DadaptLion", "AdamW", "Lion", "SGDNesterov", "SGDNesterov8bit", "AdaFactor"], metavar='OPT', help="Optimizer (overrides auto).")
     g_config.add_argument("--use_recommended_optimizer_args", action='store_true', help="Use recommended args for optimizer.")
     g_config.add_argument("--optimizer_args", type=str, default="", help="Additional optimizer arguments.")
-    g_config.add_argument("--max_data_loader_n_workers", type=int, default=2, help="Workers for data loading.")
+    g_config.add_argument("--max_data_loader_n_workers", type=int, default=1, help="Workers for data loading.")
     g_config.add_argument("--seed", type=int, default=42, help="Random seed.")
     g_config.add_argument("--lowram", action='store_true', help="Enable Kohya low RAM optimizations.")
     g_config.add_argument("--bucket_reso_steps", type=int, default=64, help="Steps for bucket resolution.")
@@ -307,7 +308,7 @@ def main():
             'lr_scheduler_power', 'lr_warmup_ratio', 'min_snr_gamma', 'noise_offset', 'ip_noise_gamma', 'multinoise',
             'zero_terminal_snr', 'lora_type', 'network_dim', 'network_alpha', 'conv_dim', 'conv_alpha', 'continue_from_lora',
             'auto_vram_params', 'train_batch_size', 'cross_attention', 'precision', 'cache_latents', 'cache_latents_to_disk',
-            'cache_text_encoder_outputs', 'gradient_checkpointing', 'optimizer',
+            'cache_text_encoder_outputs', 'gradient_checkpointing', 'no_half_vae', 'optimizer',
             'use_recommended_optimizer_args',
             'optimizer_args', 'max_data_loader_n_workers', 'seed', 'lowram', 'bucket_reso_steps', 'min_bucket_reso',
             'max_bucket_reso', 'bucket_no_upscale', 'caption_extension'

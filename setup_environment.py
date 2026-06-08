@@ -6,14 +6,14 @@ import sys
 import re
 
 # --- Константы (дублируем из основного скрипта для согласованности) ---
-TORCH_VERSION = "2.5.1+cu124" # Убедитесь, что cu124 подходит вашей CUDA
-TORCHVISION_VERSION = "0.20.1+cu124"
-XFORMERS_VERSION = "0.0.29.post1"
+TORCH_VERSION = "2.6.0+cu124"           # ← проверено в Colab
+TORCHVISION_VERSION = "0.21.0+cu124"
+XFORMERS_VERSION = "0.0.29.post3"
 ACCELERATE_VERSION = "0.33.0"
 TRANSFORMERS_VERSION = "4.44.0"
 DIFFUSERS_VERSION = "0.25.0"
 KOHYA_SS_REPO = "https://github.com/kohya-ss/sd-scripts.git"
-KOHYA_SS_COMMIT = "e89653975ddf429cdf0c0fd268da0a5a3e8dba1f"
+KOHYA_SS_COMMIT = "a1b48df"  # v0.10.5 - последний стабильный
 
 # --- Утилита для запуска команд ---
 def run_cmd(command, check=True, shell=False, capture_output=False, text=False, cwd=None, env=None):
@@ -224,7 +224,7 @@ def setup_venv_and_install(base_dir, venv_name, kohya_dir_name):
     print("\n[*] Installing core dependencies into venv...")
     run_cmd([pip_executable, "install", "-U", "pip", "setuptools", "wheel"], check=True) # Обновляем pip/setuptools
     run_cmd([pip_executable, "install",
-             f"torch=={TORCH_VERSION}", f"torchvision=={TORCHVISION_VERSION}", f"xformers=={XFORMERS_VERSION}",
+             f"torch=={TORCH_VERSION}", f"torchvision=={TORCHVISION_VERSION}", f"xformers=={XFORMERS_VERSION}", 
              "--index-url", "https://download.pytorch.org/whl/cu124"], # ЗАМЕНИТЕ cu124 если нужно
              check=True)
     run_cmd([pip_executable, "install", "onnx", "onnxruntime-gpu", "--extra-index-url", "https://aiinfra.pkgs.visualstudio.com/PublicPackages/_packaging/onnxruntime-cuda-12/pypi/simple/"], check=True)
@@ -233,7 +233,7 @@ def setup_venv_and_install(base_dir, venv_name, kohya_dir_name):
              "bitsandbytes==0.44.0", "safetensors==0.4.4", "prodigyopt==1.0", "lion-pytorch==0.0.6", "schedulefree==1.4",
              "toml==0.10.2", "einops==0.7.0", "ftfy==6.1.1", "opencv-python==4.8.1.78", "pytorch-lightning==1.9.0",
              "wandb", "scipy", "requests", # requests нужен для скачивания в основном скрипте
-             "fiftyone", "scikit-learn", "timm", "fairscale", "gallery-dl", "yt_dlp" # Добавим fiftyone и sklearn для дедупликации
+             "fiftyone", "scikit-learn", "timm", "fairscale", "gallery-dl", "yt_dlp", "dadaptation" # Добавим fiftyone и sklearn для дедупликации
             ], check=True)
     run_cmd([pip_executable, "install" ,"https://huggingface.co/spaces/cocktailpeanut/gradio_logsview/resolve/main/gradio_logsview-0.0.17-py3-none-any.whl"])
     print("[+] Core dependencies installed.")
@@ -299,9 +299,6 @@ def setup_venv_and_install(base_dir, venv_name, kohya_dir_name):
             print(f"[!] Permission error: {e}. Please check your permissions.", file=sys.stderr)
         except OSError as e:
             print(f"[!] OS error: {e}. Please check your system configuration.", file=sys.stderr)
-        except Exception as e:
-            print(f"[!] An unexpected error occurred: {e}", file=sys.stderr)
-            print("[+] Kohya_ss requirements installed.")
         except Exception as e:
             print(f"[!] Error processing or installing kohya requirements: {e}", file=sys.stderr)
             if os.path.exists(temp_req_file):

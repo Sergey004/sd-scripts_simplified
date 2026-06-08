@@ -28,3 +28,4 @@ cookies.txt
 *_env
 kohya_ss/
 *.conf
+*.ipynb
