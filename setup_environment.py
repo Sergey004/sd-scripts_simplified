@@ -11,7 +11,7 @@ TORCHVISION_VERSION = "0.21.0+cu124"
 XFORMERS_VERSION = "0.0.29.post3"
 ACCELERATE_VERSION = "0.33.0"
 TRANSFORMERS_VERSION = "4.44.0"
-DIFFUSERS_VERSION = "0.25.0"
+DIFFUSERS_VERSION = "0.28.0"
 KOHYA_SS_REPO = "https://github.com/kohya-ss/sd-scripts.git"
 KOHYA_SS_COMMIT = "a1b48df"  # v0.10.5 - последний стабильный
 
@@ -66,7 +66,7 @@ def reinstall_venv(base_dir, venv_name):
     print("[+] New virtual environment created.")
     print("\n--- Environment Reinstallation Complete ---")
 # --- Функция применения патчей (копия из основного скрипта) ---
-def apply_kohya_patches(kohya_dir, python_executable, load_truncated=True, better_epoch_names=True, fix_diffusers=True):
+def apply_kohya_patches(kohya_dir, python_executable, load_truncated=True, better_epoch_names=True, fix_diffusers=True, fix_hf_hub=True, fix_cuda_amp=True):
     """Применяет патчи к скриптам kohya_ss."""
     print("[*] Applying patches to kohya_ss scripts...")
     # Определяем пути внутри этой функции для ясности
@@ -141,21 +141,103 @@ def apply_kohya_patches(kohya_dir, python_executable, load_truncated=True, bette
 
     # Патч для Diffusers deprecation warning
     if fix_diffusers and diffusers_deprecation_path and os.path.exists(diffusers_deprecation_path):
-         try:
-             with open(diffusers_deprecation_path, 'r+', encoding='utf-8') as f:
-                 content = f.read()
-                 pattern = r'(if version\.parse)'
-                 replacement = r'if False:#\1'
-                 new_content, count = re.subn(pattern, replacement, content)
-                 if count > 0:
-                     f.seek(0)
-                     f.write(new_content)
-                     f.truncate()
-                     print("  [+] Patched diffusers deprecation_utils.py.")
-                 else:
-                     print("  [*] Diffusers deprecation patch already applied.")
-         except Exception as e:
-             print(f"  [!] Failed to patch diffusers deprecation_utils.py: {e}", file=sys.stderr)
+        try:
+            with open(diffusers_deprecation_path, 'r+', encoding='utf-8') as f:
+                content = f.read()
+                _old = "if version.parse(version.parse(__version__).base_version) >= version.parse(version_name):"
+                _new = "if False:  # patched: skip diffusers internal version deprecation check"
+                if _old in content:
+                    f.seek(0); f.write(content.replace(_old, _new, 1)); f.truncate()
+                    print("  [+] Patched diffusers/utils/deprecation_utils.py.")
+                elif _new in content:
+                    print("  [*] diffusers/utils/deprecation_utils.py patch already applied.")
+                else:
+                    print("  [!] diffusers/utils/deprecation_utils.py: pattern not found, skipping.", file=sys.stderr)
+        except Exception as e:
+            print(f"  [!] Failed to patch diffusers/utils/deprecation_utils.py: {e}", file=sys.stderr)
+
+    # ── huggingface_hub >= 0.20: cached_download удалён ─────────────────────
+    if fix_hf_hub and site_packages_path:
+        _hf_patches = [
+            (
+                os.path.join('diffusers', 'utils', 'dynamic_modules_utils.py'),
+                "from huggingface_hub import cached_download, hf_hub_download, model_info",
+                "from huggingface_hub import hf_hub_download, model_info",
+            ),
+        ]
+        # resume_download=False устарел в hf_hub >= 0.20 → None
+        for _rdf in [
+            os.path.join('diffusers', 'utils', 'hub_utils.py'),
+            os.path.join('diffusers', 'utils', 'dynamic_modules_utils.py'),
+            os.path.join('diffusers', 'models', 'model_loading_utils.py'),
+            os.path.join('diffusers', 'configuration_utils.py'),
+            os.path.join('diffusers', 'pipelines', 'pipeline_utils.py'),
+            os.path.join('transformers', 'dynamic_module_utils.py'),
+            os.path.join('transformers', 'modeling_utils.py'),
+            os.path.join('transformers', 'configuration_utils.py'),
+            os.path.join('transformers', 'tokenization_utils_base.py'),
+        ]:
+            _hf_patches.append((_rdf, "resume_download=False,", "resume_download=None,"))
+
+        for _rel, _old, _new in _hf_patches:
+            _fpath = os.path.join(site_packages_path, _rel)
+            if not os.path.exists(_fpath):
+                continue
+            try:
+                with open(_fpath, 'r+', encoding='utf-8') as f:
+                    content = f.read()
+                    if _old in content:
+                        f.seek(0); f.write(content.replace(_old, _new)); f.truncate()
+                        print(f"  [+] Patched {_rel}")
+                    elif _new in content or _old not in content:
+                        print(f"  [*] Already OK: {os.path.basename(_rel)}")
+            except Exception as e:
+                print(f"  [!] Failed to patch {_rel}: {e}", file=sys.stderr)
+
+    # ── PyTorch 2.4+ / CUDA 13.x: torch.cuda.amp → torch.amp ───────────────
+    if fix_cuda_amp and os.path.isdir(kohya_dir):
+        _kohya_lib = os.path.join(kohya_dir, 'library')
+        _amp_total = 0
+        for _root, _, _files in os.walk(_kohya_lib):
+            for _fname in _files:
+                if not _fname.endswith('.py'):
+                    continue
+                _fpath = os.path.join(_root, _fname)
+                try:
+                    with open(_fpath, 'r', encoding='utf-8') as f:
+                        content = f.read()
+                    new_content = re.sub(r'torch\.cuda\.amp\.autocast\(', 'torch.amp.autocast("cuda", ', content)
+                    new_content = re.sub(r'torch\.cuda\.amp\.GradScaler\(\)', 'torch.amp.GradScaler("cuda")', new_content)
+                    new_content = re.sub(r'torch\.cuda\.amp\.GradScaler\(', 'torch.amp.GradScaler("cuda", ', new_content)
+                    if new_content != content:
+                        with open(_fpath, 'w', encoding='utf-8') as f:
+                            f.write(new_content)
+                        _amp_total += 1
+                except Exception as e:
+                    print(f"  [!] Failed to patch {_fname} for torch.amp: {e}", file=sys.stderr)
+        if _amp_total:
+            print(f"  [+] Patched {_amp_total} file(s) in kohya library: torch.cuda.amp → torch.amp")
+        else:
+            print("  [*] torch.cuda.amp patches: already applied or not needed")
+
+        # ── CUDA 13.x: is_bf16_supported compat ─────────────────────────────
+        _dev_utils = os.path.join(_kohya_lib, 'device_utils.py')
+        if os.path.exists(_dev_utils):
+            try:
+                with open(_dev_utils, 'r+', encoding='utf-8') as f:
+                    content = f.read()
+                    _old = "try:\n    HAS_CUDA = torch.cuda.is_available()\nexcept Exception:\n    HAS_CUDA = False"
+                    _new = ("try:\n    HAS_CUDA = torch.cuda.is_available()\nexcept Exception:\n    HAS_CUDA = False\n\n"
+                            "# Compat: torch.cuda.is_bf16_supported may be absent in CUDA 13.x dev builds\n"
+                            "if HAS_CUDA and not hasattr(torch.cuda, 'is_bf16_supported'):\n"
+                            "    torch.cuda.is_bf16_supported = lambda: True")
+                    if _old in content:
+                        f.seek(0); f.write(content.replace(_old, _new, 1)); f.truncate()
+                        print("  [+] Patched device_utils.py: is_bf16_supported compat")
+                    elif _new in content:
+                        print("  [*] device_utils.py is_bf16_supported patch already applied.")
+            except Exception as e:
+                print(f"  [!] Failed to patch device_utils.py: {e}", file=sys.stderr)
 
 # --- Проверка и установка aria2c ---
 def ensure_aria2():
